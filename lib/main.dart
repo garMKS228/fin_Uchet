@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const CoffeeVendingApp());
 }
 
@@ -35,6 +38,20 @@ class VendingMachine {
     required this.location,
     this.isActive = true,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'location': location,
+        'isActive': isActive,
+      };
+
+  factory VendingMachine.fromJson(Map<String, dynamic> json) => VendingMachine(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        location: json['location'] as String,
+        isActive: (json['isActive'] as bool?) ?? true,
+      );
 }
 
 class FinancialTransaction {
@@ -55,6 +72,29 @@ class FinancialTransaction {
     required this.date,
     this.note,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'machineId': machineId,
+        'type': type.name,
+        'category': category,
+        'amount': amount,
+        'date': date.toIso8601String(),
+        'note': note,
+      };
+
+  factory FinancialTransaction.fromJson(Map<String, dynamic> json) =>
+      FinancialTransaction(
+        id: json['id'] as String,
+        machineId: json['machineId'] as String,
+        type: (json['type'] as String) == TransactionType.income.name
+            ? TransactionType.income
+            : TransactionType.expense,
+        category: json['category'] as String,
+        amount: (json['amount'] as num).toDouble(),
+        date: DateTime.parse(json['date'] as String),
+        note: json['note'] as String?,
+      );
 }
 
 class DemoHomeScreen extends StatefulWidget {
@@ -65,79 +105,139 @@ class DemoHomeScreen extends StatefulWidget {
 }
 
 class _DemoHomeScreenState extends State<DemoHomeScreen> {
+  static const _machinesKey = 'vending_machines_v1';
+  static const _transactionsKey = 'financial_transactions_v1';
+
   int _selectedTab = 0;
-  String? _selectedMachineFilter; // null = вся сеть
+  String? _selectedMachineFilter;
+  bool _isLoading = true;
 
-  final List<VendingMachine> _machines = const [
-    VendingMachine(
-      id: 'm1',
-      name: 'Аппарат #01',
-      location: 'БЦ «Горизонт», 1 этаж',
-    ),
-    VendingMachine(
-      id: 'm2',
-      name: 'Аппарат #02',
-      location: 'Фитнес-клуб «Импульс»',
-    ),
-    VendingMachine(
-      id: 'm3',
-      name: 'Аппарат #03',
-      location: 'ТЦ «Пассаж», вход у фуд-корта',
-    ),
-  ];
+  List<VendingMachine> _machines = [];
+  List<FinancialTransaction> _transactions = [];
 
-  final List<FinancialTransaction> _transactions = [
-    FinancialTransaction(
-      id: 't1',
-      machineId: 'm1',
-      type: TransactionType.income,
-      category: 'Выручка (безнал + нал)',
-      amount: 14500,
-      date: DateTime(2026, 12, 5),
-      note: 'Инкассация и выгрузка за 5 дней',
-    ),
-    FinancialTransaction(
-      id: 't2',
-      machineId: 'm1',
-      type: TransactionType.expense,
-      category: 'Аренда точки',
-      amount: 5000,
-      date: DateTime(2026, 12, 1),
-    ),
-    FinancialTransaction(
-      id: 't3',
-      machineId: 'm2',
-      type: TransactionType.income,
-      category: 'Выручка (безнал + нал)',
-      amount: 19200,
-      date: DateTime(2026, 12, 6),
-    ),
-    FinancialTransaction(
-      id: 't4',
-      machineId: 'm2',
-      type: TransactionType.expense,
-      category: 'Зерно, молоко, стаканчики',
-      amount: 6400,
-      date: DateTime(2026, 12, 6),
-    ),
-    FinancialTransaction(
-      id: 't5',
-      machineId: 'm3',
-      type: TransactionType.income,
-      category: 'Выручка (безнал + нал)',
-      amount: 9800,
-      date: DateTime(2026, 12, 4),
-    ),
-    FinancialTransaction(
-      id: 't6',
-      machineId: 'm3',
-      type: TransactionType.expense,
-      category: 'Обслуживание / ремонт',
-      amount: 2500,
-      date: DateTime(2026, 12, 4),
-      note: 'Замена уплотнителя заварного блока',
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  List<VendingMachine> _defaultMachines() => const [
+        VendingMachine(
+          id: 'm1',
+          name: 'Аппарат #01',
+          location: 'БЦ «Горизонт», 1 этаж',
+        ),
+        VendingMachine(
+          id: 'm2',
+          name: 'Аппарат #02',
+          location: 'Фитнес-клуб «Импульс»',
+        ),
+        VendingMachine(
+          id: 'm3',
+          name: 'Аппарат #03',
+          location: 'ТЦ «Пассаж», вход у фуд-корта',
+        ),
+      ];
+
+  List<FinancialTransaction> _defaultTransactions() => [
+        FinancialTransaction(
+          id: 't1',
+          machineId: 'm1',
+          type: TransactionType.income,
+          category: 'Выручка (безнал + нал)',
+          amount: 14500,
+          date: DateTime(2026, 12, 5),
+          note: 'Инкассация и выгрузка за 5 дней',
+        ),
+        FinancialTransaction(
+          id: 't2',
+          machineId: 'm1',
+          type: TransactionType.expense,
+          category: 'Аренда точки',
+          amount: 5000,
+          date: DateTime(2026, 12, 1),
+        ),
+        FinancialTransaction(
+          id: 't3',
+          machineId: 'm2',
+          type: TransactionType.income,
+          category: 'Выручка (безнал + нал)',
+          amount: 19200,
+          date: DateTime(2026, 12, 6),
+        ),
+        FinancialTransaction(
+          id: 't4',
+          machineId: 'm2',
+          type: TransactionType.expense,
+          category: 'Зерно, молоко, стаканчики',
+          amount: 6400,
+          date: DateTime(2026, 12, 6),
+        ),
+        FinancialTransaction(
+          id: 't5',
+          machineId: 'm3',
+          type: TransactionType.income,
+          category: 'Выручка (безнал + нал)',
+          amount: 9800,
+          date: DateTime(2026, 12, 4),
+        ),
+        FinancialTransaction(
+          id: 't6',
+          machineId: 'm3',
+          type: TransactionType.expense,
+          category: 'Обслуживание / ремонт',
+          amount: 2500,
+          date: DateTime(2026, 12, 4),
+          note: 'Замена уплотнителя заварного блока',
+        ),
+      ];
+
+  Future<void> _loadData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawMachines = prefs.getString(_machinesKey);
+    final rawTransactions = prefs.getString(_transactionsKey);
+
+    if (rawMachines == null || rawTransactions == null) {
+      _machines = List<VendingMachine>.from(_defaultMachines());
+      _transactions = _defaultTransactions();
+      await _saveData();
+    } else {
+      final decodedMachines = jsonDecode(rawMachines) as List<dynamic>;
+      final decodedTransactions = jsonDecode(rawTransactions) as List<dynamic>;
+      _machines = decodedMachines
+          .map((e) => VendingMachine.fromJson(e as Map<String, dynamic>))
+          .toList();
+      _transactions = decodedTransactions
+          .map((e) => FinancialTransaction.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    if (mounted) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _saveData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final machinesJson = jsonEncode(_machines.map((m) => m.toJson()).toList());
+    final transactionsJson =
+        jsonEncode(_transactions.map((t) => t.toJson()).toList());
+    await prefs.setString(_machinesKey, machinesJson);
+    await prefs.setString(_transactionsKey, transactionsJson);
+  }
+
+  Future<void> _resetDemoData() async {
+    setState(() {
+      _selectedMachineFilter = null;
+      _machines = List<VendingMachine>.from(_defaultMachines());
+      _transactions = _defaultTransactions();
+    });
+    await _saveData();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Демо-данные восстановлены')),
+    );
+  }
 
   List<FinancialTransaction> get _filteredTransactions {
     final list = _selectedMachineFilter == null
@@ -189,7 +289,16 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
     return '$d.$m.${date.year}';
   }
 
-  void _openAddTransactionSheet({TransactionType initialType = TransactionType.income}) {
+  void _openAddTransactionSheet({
+    TransactionType initialType = TransactionType.income,
+  }) {
+    if (_machines.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Сначала добавьте хотя бы один аппарат')),
+      );
+      return;
+    }
+
     final amountController = TextEditingController();
     final noteController = TextEditingController();
     TransactionType selectedType = initialType;
@@ -299,7 +408,8 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: amountController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
                       labelText: 'Сумма, ₽',
                       border: OutlineInputBorder(),
@@ -315,19 +425,24 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                   ),
                   const SizedBox(height: 16),
                   FilledButton(
-                    onPressed: () {
-                      final raw = amountController.text.replaceAll(',', '.').trim();
+                    onPressed: () async {
+                      final raw =
+                          amountController.text.replaceAll(',', '.').trim();
                       final amount = double.tryParse(raw);
                       if (amount == null || amount <= 0) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Введите корректную сумму больше 0')),
+                          const SnackBar(
+                            content: Text('Введите корректную сумму больше 0'),
+                          ),
                         );
                         return;
                       }
                       setState(() {
                         _transactions.add(
                           FinancialTransaction(
-                            id: DateTime.now().microsecondsSinceEpoch.toString(),
+                            id: DateTime.now()
+                                .microsecondsSinceEpoch
+                                .toString(),
                             machineId: selectedMachineId,
                             type: selectedType,
                             category: selectedCategory,
@@ -339,7 +454,8 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                           ),
                         );
                       });
-                      Navigator.pop(ctx);
+                      await _saveData();
+                      if (ctx.mounted) Navigator.pop(ctx);
                     },
                     child: const Text('Сохранить'),
                   ),
@@ -384,7 +500,7 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
             child: const Text('Отмена'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               final name = nameController.text.trim();
               final location = locationController.text.trim();
               if (name.isEmpty || location.isEmpty) return;
@@ -397,7 +513,8 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                   ),
                 );
               });
-              Navigator.pop(ctx);
+              await _saveData();
+              if (ctx.mounted) Navigator.pop(ctx);
             },
             child: const Text('Добавить'),
           ),
@@ -421,7 +538,7 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Чистая прибыль (демо-данные)',
+                  'Чистая прибыль сети',
                   style: TextStyle(fontSize: 14, color: Colors.black54),
                 ),
                 const SizedBox(height: 4),
@@ -430,7 +547,9 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
-                    color: netProfit >= 0 ? Colors.green.shade800 : Colors.red.shade700,
+                    color: netProfit >= 0
+                        ? Colors.green.shade800
+                        : Colors.red.shade700,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -472,15 +591,22 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
             margin: const EdgeInsets.only(bottom: 10),
             child: ListTile(
               leading: const CircleAvatar(child: Icon(Icons.coffee)),
-              title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text('${m.location}\nДоход ${_formatMoney(inc)} · Расход ${_formatMoney(exp)}'),
+              title: Text(
+                m.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                '${m.location}\nДоход ${_formatMoney(inc)} · Расход ${_formatMoney(exp)}',
+              ),
               isThreeLine: true,
               trailing: Text(
                 _formatMoney(profit),
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 15,
-                  color: profit >= 0 ? Colors.green.shade800 : Colors.red.shade700,
+                  color: profit >= 0
+                      ? Colors.green.shade800
+                      : Colors.red.shade700,
                 ),
               ),
               onTap: () {
@@ -509,7 +635,8 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
               ChoiceChip(
                 label: const Text('Все аппараты'),
                 selected: _selectedMachineFilter == null,
-                onSelected: (_) => setState(() => _selectedMachineFilter = null),
+                onSelected: (_) =>
+                    setState(() => _selectedMachineFilter = null),
               ),
               const SizedBox(width: 8),
               ..._machines.map(
@@ -518,7 +645,8 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                   child: ChoiceChip(
                     label: Text(m.name),
                     selected: _selectedMachineFilter == m.id,
-                    onSelected: (_) => setState(() => _selectedMachineFilter = m.id),
+                    onSelected: (_) =>
+                        setState(() => _selectedMachineFilter = m.id),
                   ),
                 ),
               ),
@@ -544,16 +672,21 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                         color: Colors.red.shade600,
                         child: const Icon(Icons.delete, color: Colors.white),
                       ),
-                      onDismissed: (_) {
+                      onDismissed: (_) async {
                         setState(() {
                           _transactions.removeWhere((item) => item.id == t.id);
                         });
+                        await _saveData();
                       },
                       child: Card(
                         child: ListTile(
                           leading: Icon(
-                            isIncome ? Icons.arrow_downward : Icons.arrow_upward,
-                            color: isIncome ? Colors.green.shade700 : Colors.red.shade700,
+                            isIncome
+                                ? Icons.arrow_downward
+                                : Icons.arrow_upward,
+                            color: isIncome
+                                ? Colors.green.shade700
+                                : Colors.red.shade700,
                           ),
                           title: Text(t.category),
                           subtitle: Text(
@@ -565,7 +698,9 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
                             '${isIncome ? '+' : '-'}${_formatMoney(t.amount)}',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: isIncome ? Colors.green.shade700 : Colors.red.shade700,
+                              color: isIncome
+                                  ? Colors.green.shade700
+                                  : Colors.red.shade700,
                             ),
                           ),
                         ),
@@ -590,9 +725,16 @@ class _DemoHomeScreenState extends State<DemoHomeScreen> {
               onPressed: _openAddMachineDialog,
               icon: const Icon(Icons.add_business),
             ),
+          IconButton(
+            tooltip: 'Сбросить к демо-данным',
+            onPressed: _resetDemoData,
+            icon: const Icon(Icons.restore),
+          ),
         ],
       ),
-      body: _selectedTab == 0 ? _buildDashboardTab() : _buildOperationsTab(),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : (_selectedTab == 0 ? _buildDashboardTab() : _buildOperationsTab()),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openAddTransactionSheet(),
         icon: const Icon(Icons.add),
@@ -640,11 +782,13 @@ class _MetricTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          Text(label,
+              style: const TextStyle(fontSize: 12, color: Colors.black54)),
           const SizedBox(height: 4),
           Text(
             value,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color),
+            style: TextStyle(
+                fontSize: 15, fontWeight: FontWeight.bold, color: color),
           ),
         ],
       ),
