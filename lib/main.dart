@@ -234,113 +234,154 @@ class LocalDatabase {
     final fullPath = await getDbFilePath();
     _db = await openDatabase(
       fullPath,
-      version: 1,
-      onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE app_settings (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE machines (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            address TEXT NOT NULL,
-            terminal_id TEXT UNIQUE,
-            is_active INTEGER NOT NULL DEFAULT 1
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE categories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL UNIQUE
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE operations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
-            amount INTEGER NOT NULL,
-            operation_date TEXT NOT NULL,
-            machine_id INTEGER,
-            category_id INTEGER,
-            note TEXT,
-            source TEXT NOT NULL CHECK (source IN ('bank', 'manual')),
-            external_id TEXT UNIQUE,
-            FOREIGN KEY (machine_id) REFERENCES machines (id),
-            FOREIGN KEY (category_id) REFERENCES categories (id)
-          )
-        ''');
-
-        await db.execute(
-            'CREATE INDEX idx_operations_date ON operations (operation_date)');
-        await db.execute(
-            'CREATE INDEX idx_operations_machine ON operations (machine_id)');
-        await db.execute(
-            'CREATE INDEX idx_operations_type ON operations (type)');
-
-        for (final cat in defaultCategories) {
-          await db.insert('categories', {'name': cat},
-              conflictAlgorithm: ConflictAlgorithm.ignore);
+      version: 2,
+      onCreate: _createDb,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS app_settings (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL
+            )
+          ''');
         }
-
-        final m1 = await db.insert('machines', {
-          'name': 'Кофейня #1',
-          'address': 'БЦ «Север», 1 этаж',
-          'terminal_id': 'TID-1001',
-          'is_active': 1,
-        });
-        final m2 = await db.insert('machines', {
-          'name': 'Кофейня #2',
-          'address': 'Фитнес «Ритм», холл',
-          'terminal_id': 'TID-1002',
-          'is_active': 1,
-        });
-
-        final catRows = await db.query('categories');
-        final rentId =
-            catRows.firstWhere((r) => r['name'] == 'Аренда')['id'] as int;
-        final goodsId = catRows
-            .firstWhere((r) => r['name'] == 'Закупка товара')['id'] as int;
-
-        await db.insert('operations', {
-          'type': 'expense',
-          'amount': 450000,
-          'operation_date': DateTime.now()
-              .subtract(const Duration(days: 3))
-              .toIso8601String(),
-          'machine_id': m1,
-          'category_id': rentId,
-          'note': 'Аренда за первую неделю',
-          'source': 'manual',
-          'external_id': null,
-        });
-
-        await db.insert('operations', {
-          'type': 'expense',
-          'amount': 320000,
-          'operation_date': DateTime.now()
-              .subtract(const Duration(days: 1))
-              .toIso8601String(),
-          'machine_id': m2,
-          'category_id': goodsId,
-          'note': 'Зерно и стаканчики',
-          'source': 'manual',
-          'external_id': null,
-        });
       },
     );
     return _db!;
   }
 
+  Future<void> _createDb(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE machines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        address TEXT NOT NULL,
+        terminal_id TEXT UNIQUE,
+        is_active INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE operations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
+        amount INTEGER NOT NULL,
+        operation_date TEXT NOT NULL,
+        machine_id INTEGER,
+        category_id INTEGER,
+        note TEXT,
+        source TEXT NOT NULL CHECK (source IN ('bank', 'manual')),
+        external_id TEXT UNIQUE,
+        FOREIGN KEY (machine_id) REFERENCES machines (id),
+        FOREIGN KEY (category_id) REFERENCES categories (id)
+      )
+    ''');
+
+    await db.execute(
+        'CREATE INDEX idx_operations_date ON operations (operation_date)');
+    await db.execute(
+        'CREATE INDEX idx_operations_machine ON operations (machine_id)');
+    await db.execute(
+        'CREATE INDEX idx_operations_type ON operations (type)');
+
+    for (final cat in defaultCategories) {
+      await db.insert(
+        'categories',
+        {'name': cat},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+
+    final m1 = await db.insert('machines', {
+      'name': 'Кофейня #1',
+      'address': 'БЦ «Север», 1 этаж',
+      'terminal_id': 'TID-1001',
+      'is_active': 1,
+    });
+    final m2 = await db.insert('machines', {
+      'name': 'Кофейня #2',
+      'address': 'Фитнес «Ритм», холл',
+      'terminal_id': 'TID-1002',
+      'is_active': 1,
+    });
+
+    final catRows = await db.query('categories');
+    final rentId =
+        catRows.firstWhere((r) => r['name'] == 'Аренда')['id'] as int;
+    final goodsId = catRows
+        .firstWhere((r) => r['name'] == 'Закупка товара')['id'] as int;
+
+    await db.insert('operations', {
+      'type': 'expense',
+      'amount': 450000,
+      'operation_date': DateTime.now()
+          .subtract(const Duration(days: 3))
+          .toIso8601String(),
+      'machine_id': m1,
+      'category_id': rentId,
+      'note': 'Аренда за первую неделю',
+      'source': 'manual',
+      'external_id': null,
+    });
+
+    await db.insert('operations', {
+      'type': 'expense',
+      'amount': 320000,
+      'operation_date': DateTime.now()
+          .subtract(const Duration(days: 1))
+          .toIso8601String(),
+      'machine_id': m2,
+      'category_id': goodsId,
+      'note': 'Зерно и стаканчики',
+      'source': 'manual',
+      'external_id': null,
+    });
+  }
+
+  Future<void> _deleteDbFiles(String dbPath) async {
+    try {
+      await databaseFactory.deleteDatabase(dbPath);
+    } catch (_) {}
+
+    for (final suffix in ['', '-wal', '-shm', '-journal']) {
+      final f = File('$dbPath$suffix');
+      if (await f.exists()) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+    }
+  }
+
   Future<String> createBackup() async {
-    await database;
-    final src = File(await getDbFilePath());
+    final db = await database;
+    final srcPath = await getDbFilePath();
     final dstPath = await getBackupFilePath();
+
+    try {
+      await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch (_) {}
+
+    final src = File(srcPath);
+    if (!await src.exists()) {
+      throw Exception('Файл базы данных не найден: $srcPath');
+    }
+
+    await File(dstPath).parent.create(recursive: true);
     await src.copy(dstPath);
     return dstPath;
   }
@@ -350,17 +391,22 @@ class LocalDatabase {
     final backupFile = File(backupPath);
     if (!await backupFile.exists()) return false;
 
-    if (_db != null && _db!.isOpen) {
-      await _db!.close();
+    if (_db != null) {
+      if (_db!.isOpen) {
+        await _db!.close();
+      }
       _db = null;
     }
+
     final targetPath = await getDbFilePath();
+    await _deleteDbFiles(targetPath);
+    await File(targetPath).parent.create(recursive: true);
     await backupFile.copy(targetPath);
+
     await database;
     return true;
   }
 }
-
 // --- СОСТОЯНИЕ ПРИЛОЖЕНИЯ (RIVERPOD) ---
 
 class AppState {
